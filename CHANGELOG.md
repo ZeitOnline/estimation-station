@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/ZeitOnline/estimation-station/compare/0.14.1...0.15.0) (2026-11-30)
+
+
+### Features
+
+* show ticket comments and the description of the right issue type ([#115](https://github.com/ZeitOnline/estimation-station/issues/115)) ([e2e0fd6](https://github.com/ZeitOnline/estimation-station/commit/e2e0fd68009363d33bd959d9bfa57d530e5c1c63))
+
 ## [0.14.1](https://github.com/ZeitOnline/estimation-station/compare/0.14.0...0.14.1) (2026-11-30)
 
 
