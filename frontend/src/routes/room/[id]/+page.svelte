@@ -105,7 +105,20 @@ let ticketPreview = $state<{
 	summary: string;
 	status?: string;
 	descriptionHtml?: string;
+	comments?: { author: string; created: string; bodyHtml: string }[];
+	commentTotal?: number;
 } | null>(null);
+const ticketComments = $derived(ticketPreview?.comments ?? []);
+// Jira sends only the newest comments of a long thread.
+const olderComments = $derived(
+	Math.max(0, (ticketPreview?.commentTotal ?? 0) - ticketComments.length)
+);
+
+function commentDate(iso: string): string {
+	const date = new Date(iso);
+	if (Number.isNaN(date.getTime())) return '';
+	return date.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
 
 $effect(() => {
 	const key = ticketKey;
@@ -530,6 +543,39 @@ function legacyCopy(text: string): boolean {
 							{@html ticketPreview.descriptionHtml}
 						</div>
 					{/if}
+					{#if ticketComments.length > 0}
+						<!-- Closed to begin with: a long thread would push the deck
+						     out of view. Newest comment first. -->
+						<details class="ticket-comments">
+							<summary>Kommentare ({ticketPreview.commentTotal ?? ticketComments.length})</summary>
+							<ol class="ticket-comments__list">
+								{#each ticketComments as comment, i (i)}
+									<li class="ticket-comments__item">
+										<p class="ticket-comments__meta">
+											<strong>{comment.author || 'Unbekannt'}</strong>
+											{#if commentDate(comment.created)}
+												<time datetime={comment.created}>{commentDate(comment.created)}</time>
+											{/if}
+										</p>
+										<!-- Server-built like the description — safe to inject. -->
+										<div class="ticket-preview__desc ticket-comments__body">
+											{@html comment.bodyHtml}
+										</div>
+									</li>
+								{/each}
+							</ol>
+							{#if olderComments > 0}
+								<p class="ticket-comments__more">
+									{olderComments === 1
+										? '1 älterer Kommentar'
+										: `${olderComments} ältere Kommentare`} in Jira{#if room.state.ticket.startsWith('http')}:
+										<a href={room.state.ticket} target="_blank" rel="noopener noreferrer"
+											>{ticketKey ?? 'Ticket'} öffnen</a
+										>{/if}
+								</p>
+							{/if}
+						</details>
+					{/if}
 				</div>
 			{/if}
 		</aside>
@@ -903,6 +949,49 @@ function legacyCopy(text: string): boolean {
 	}
 	.ticket-preview__desc :global(table) {
 		border-collapse: collapse;
+	}
+	.ticket-comments {
+		margin: var(--z-ds-space-s, 0.75rem) 0 0;
+		padding-top: var(--z-ds-space-xs, 0.5rem);
+		border-top: 1px solid var(--z-ds-color-border-70, #cccccc);
+		font-size: var(--z-ds-font-size-s, 0.875rem);
+	}
+	.ticket-comments > summary {
+		cursor: pointer;
+		font-weight: 600;
+		color: var(--z-ds-color-text-100, #252525);
+	}
+	/* Scrolls on its own, like the description above it. */
+	.ticket-comments__list {
+		margin: var(--z-ds-space-xs, 0.5rem) 0 0;
+		padding: 0;
+		list-style: none;
+		max-height: 40vh;
+		overflow-y: auto;
+	}
+	.ticket-comments__item + .ticket-comments__item {
+		margin-top: var(--z-ds-space-s, 0.75rem);
+		padding-top: var(--z-ds-space-s, 0.75rem);
+		border-top: 1px solid var(--z-ds-color-border-70, #cccccc);
+	}
+	.ticket-comments__meta {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--z-ds-space-xs, 0.5rem);
+		margin: 0;
+		color: var(--z-ds-color-text-70, #444444);
+	}
+	.ticket-comments__body {
+		margin-top: var(--z-ds-space-xxs, 0.25rem);
+		max-height: none;
+		overflow: visible;
+	}
+	.ticket-comments__more {
+		margin: var(--z-ds-space-s, 0.75rem) 0 0;
+		color: var(--z-ds-color-text-70, #444444);
+	}
+	.ticket-comments__more a {
+		color: inherit;
 	}
 	/* Jira workflow status of a ticket (search hits and the preview title). */
 	.status-badge {

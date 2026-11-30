@@ -4,6 +4,7 @@ import {
 	adfToText,
 	descriptionConfig,
 	getBacklog,
+	getIssueComments,
 	getIssuePreview,
 	isPlaceholderOnly,
 	type JiraConfig,
@@ -620,5 +621,114 @@ describe('getIssuePreview with per-type fields', () => {
 		const empty = await preview('Bug', fields);
 		expect(empty.description).toBe('');
 		expect(empty.descriptionHtml).toBe('');
+	});
+});
+
+describe('getIssueComments', () => {
+	const cfg: JiraConfig = {
+		baseUrl: 'https://diezeit.atlassian.net',
+		email: 'bot@zeit.de',
+		apiToken: 'secret',
+		storyPointsField: 'customfield_10001'
+	};
+	const adf = (text: string) => ({
+		type: 'doc',
+		version: 1,
+		content: [{ type: 'paragraph', content: [{ type: 'text', text }] }]
+	});
+	const respond = (body: unknown, status = 200, seen?: (url: string) => void) =>
+		(async (url: string | URL | Request) => {
+			seen?.(String(url));
+			return new Response(JSON.stringify(body), { status });
+		}) as typeof fetch;
+
+	it('asks for the newest comments first and keeps name, date and text only', async () => {
+		let url = '';
+		const result = await getIssueComments(
+			cfg,
+			'ENG-958',
+			20,
+			respond(
+				{
+					total: 2,
+					comments: [
+						{
+							author: { displayName: 'Ada Lovelace', emailAddress: 'ada@zeit.de' },
+							created: '2026-11-20T09:15:00.000+0100',
+							body: adf('Geht <auch> ohne Modal.')
+						},
+						{
+							author: { displayName: 'Grace Hopper' },
+							created: '2026-11-18T14:00:00.000+0100',
+							body: adf('Bitte mit Design abstimmen.')
+						}
+					]
+				},
+				200,
+				(u) => {
+					url = u;
+				}
+			)
+		);
+
+		expect(url).toBe(
+			'https://diezeit.atlassian.net/rest/api/3/issue/ENG-958/comment?orderBy=-created&maxResults=20'
+		);
+		expect(result).toEqual({
+			total: 2,
+			comments: [
+				{
+					author: 'Ada Lovelace',
+					created: '2026-11-20T09:15:00.000+0100',
+					bodyHtml: '<p>Geht &lt;auch&gt; ohne Modal.</p>'
+				},
+				{
+					author: 'Grace Hopper',
+					created: '2026-11-18T14:00:00.000+0100',
+					bodyHtml: '<p>Bitte mit Design abstimmen.</p>'
+				}
+			]
+		});
+	});
+
+	it('leaves out restricted and empty comments, also from the total', async () => {
+		const result = await getIssueComments(
+			cfg,
+			'ENG-958',
+			3,
+			respond({
+				total: 30,
+				comments: [
+					{ author: { displayName: 'Ada' }, created: 'x', body: adf('Öffentlich') },
+					{
+						author: { displayName: 'Bob' },
+						created: 'y',
+						body: adf('Nur für Admins'),
+						visibility: { type: 'role', value: 'Administrators' }
+					},
+					{ author: { displayName: 'Cy' }, created: 'z', body: { type: 'doc', content: [] } }
+				]
+			})
+		);
+		expect(result.comments.map((c) => c.author)).toEqual(['Ada']);
+		expect(result.total).toBe(28);
+	});
+
+	it('has no comments when Jira sends none', async () => {
+		expect(await getIssueComments(cfg, 'ENG-958', 20, respond({}))).toEqual({
+			comments: [],
+			total: 0
+		});
+	});
+
+	it('throws a JiraError when Jira refuses', async () => {
+		const err = await getIssueComments(
+			cfg,
+			'ENG-999',
+			20,
+			respond({ errorMessages: ['Issue does not exist'] }, 404)
+		).catch((e) => e);
+		expect(err).toBeInstanceOf(JiraError);
+		expect(err.status).toBe(404);
 	});
 });

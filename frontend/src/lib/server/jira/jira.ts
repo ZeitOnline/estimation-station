@@ -365,6 +365,63 @@ export async function getIssuePreview(
 	return { key: body.key ?? issueKey, summary, status, description: picked, descriptionHtml };
 }
 
+export interface IssueComment {
+	/** Display name of the author (empty if Jira sent none). */
+	author: string;
+	/** ISO timestamp of when the comment was written. */
+	created: string;
+	/** The comment as safe HTML, built like IssuePreview.descriptionHtml. */
+	bodyHtml: string;
+}
+
+export interface IssueComments {
+	/** Newest first, at most the requested number. */
+	comments: IssueComment[];
+	/** How many comments the ticket has in Jira — may exceed `comments`. */
+	total: number;
+}
+
+/**
+ * The newest comments of one issue for the room preview, newest first. Only
+ * the author's display name is passed on (Jira also sends email and avatar).
+ * Comments restricted to a role or group are left out: Jira limits who may
+ * read those, and a room shows the preview to everyone in it.
+ */
+export async function getIssueComments(
+	cfg: JiraConfig,
+	issueKey: string,
+	maxResults = 20,
+	fetchFn: typeof fetch = fetch
+): Promise<IssueComments> {
+	const res = await fetchFn(
+		`${cfg.baseUrl}/rest/api/3/issue/${issueKey}/comment?orderBy=-created&maxResults=${maxResults}`,
+		{ headers: headers(cfg) }
+	);
+	if (!res.ok) throw new JiraError(await errorMessage(res), res.status);
+
+	const body: {
+		total?: unknown;
+		comments?: Array<{
+			author?: { displayName?: unknown };
+			created?: unknown;
+			body?: unknown;
+			visibility?: unknown;
+		}>;
+	} = await res.json();
+	const all = body.comments ?? [];
+	const comments = all
+		.filter((c) => !c.visibility)
+		.map((c) => ({
+			author: typeof c.author?.displayName === 'string' ? c.author.displayName : '',
+			created: typeof c.created === 'string' ? c.created : '',
+			bodyHtml: typeof c.body === 'string' ? `<p>${escapeHtml(c.body)}</p>` : adfToHtml(c.body)
+		}))
+		.filter((c) => c.bodyHtml);
+	// Restricted or empty comments on this page are not "more to read in Jira".
+	const total = typeof body.total === 'number' ? body.total : all.length;
+	return { comments, total: total - (all.length - comments.length) };
+}
+
 export interface BacklogIssue {
 	key: string;
 	summary: string;

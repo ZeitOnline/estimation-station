@@ -10,12 +10,16 @@
 // wins), JIRA_DESCRIPTION_FIELDS_BY_TYPE (a field to try first per issue
 // type) and JIRA_DESCRIPTION_PLACEHOLDERS (template lines that do not count
 // as text) — see the Jira section of the README.
+//
+// The ticket's newest comments come along (newest first). They are an extra:
+// if Jira refuses them, the preview is sent without.
 // =============================================================================
 
 import { error } from '@sveltejs/kit';
 import { requireApiUser } from '#lib/server/api-auth.js';
 import {
 	descriptionConfig,
+	getIssueComments,
 	getIssuePreview,
 	JiraError,
 	jiraConfig,
@@ -60,12 +64,20 @@ export const GET: RequestHandler = async ({ request, url }) => {
 		// descriptionHtml is built from escaped text and a fixed tag set (see
 		// adfToHtml), so the room page may inject it as-is. The full text is
 		// sent; the page caps the height and scrolls instead of cutting it.
-		const { key, summary, status, descriptionHtml } = await getIssuePreview(
-			cfg,
-			issueKey,
-			description
-		);
-		return Response.json({ ok: true, key, summary, status, descriptionHtml });
+		// The comment HTML is built the same way.
+		const [{ key, summary, status, descriptionHtml }, { comments, total }] = await Promise.all([
+			getIssuePreview(cfg, issueKey, description),
+			getIssueComments(cfg, issueKey).catch(() => ({ comments: [], total: 0 }))
+		]);
+		return Response.json({
+			ok: true,
+			key,
+			summary,
+			status,
+			descriptionHtml,
+			comments,
+			commentTotal: total
+		});
 	} catch (err) {
 		if (err instanceof JiraError) {
 			error(err.status >= 400 && err.status < 500 ? err.status : 502, `Jira: ${err.message}`);

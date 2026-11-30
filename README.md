@@ -74,7 +74,9 @@ Once configured:
 
 - Typing a ticket key or browse link into a room fetches a **preview**
   (`GET /api/jira/preview`) — summary + description — so everyone can see
-  what's being estimated.
+  what's being estimated. A ticket's **comments** come along in a section
+  that starts closed: the newest 20, newest first, with author name and date.
+  Comments restricted to a role or group in Jira are not shown.
 - With `JIRA_BACKLOG_JQL` set, a room **starts on the first backlog ticket**
   (`GET /api/jira/backlog`) and the moderator steps through the rest with the
   ← / → keys or the buttons next to the ticket. Checkboxes pick which workflow
