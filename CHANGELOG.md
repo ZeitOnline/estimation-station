@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1](https://github.com/ZeitOnline/estimation-station/compare/0.14.0...0.14.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* point the Jira base URL at the renamed Atlassian site ([#113](https://github.com/ZeitOnline/estimation-station/issues/113)) ([6ab5ebf](https://github.com/ZeitOnline/estimation-station/commit/6ab5ebfa3b46d2240ed236a5445808ac6965f51b))
+
 ## [0.14.0](https://github.com/ZeitOnline/estimation-station/compare/0.13.2...0.14.0) (2026-11-26)
 
 
