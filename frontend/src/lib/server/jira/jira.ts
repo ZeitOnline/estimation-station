@@ -255,43 +255,114 @@ export function adfToHtml(node: unknown): string {
 }
 
 /**
- * Fetch summary + description of one issue for the room preview. Some
- * projects keep their text in a custom field instead of `description`
- * (e.g. ENG's "Beschreibung ENG-Task"), so `descriptionFields` is the
- * ordered list of fields to try — the first non-empty one wins.
+ * Where the preview finds a ticket's text. Some projects keep it in custom
+ * fields instead of `description`, and ENG has one per issue type
+ * ("Beschreibung ENG-Story", "Beschreibung ENG-Task") — each pre-filled with
+ * an empty template on every ticket, whatever its type.
+ */
+export interface DescriptionConfig {
+	/** Fields tried in order for any ticket. */
+	fields: string[];
+	/** Fields tried first for one issue type (keyed by lower-cased type name). */
+	fieldsByType: Record<string, string[]>;
+	/**
+	 * Lines of the empty templates. A field made up of nothing but these lines
+	 * was never filled in and counts as empty.
+	 */
+	placeholders: string[];
+}
+
+const list = (value: string | undefined, separator: string) =>
+	(value ?? '')
+		.split(separator)
+		.map((part) => part.trim())
+		.filter(Boolean);
+
+/**
+ * Read the description config from env:
+ * - JIRA_DESCRIPTION_FIELDS: `customfield_11371,customfield_11370,description`
+ * - JIRA_DESCRIPTION_FIELDS_BY_TYPE: `Story=customfield_11370;Bug=description`
+ * - JIRA_DESCRIPTION_PLACEHOLDERS: `Todo|Kontext|[] ...`
+ */
+export function descriptionConfig(
+	env: Record<string, string | undefined> = process.env
+): DescriptionConfig {
+	const fields = list(env.JIRA_DESCRIPTION_FIELDS, ',');
+	const fieldsByType: Record<string, string[]> = {};
+	for (const entry of list(env.JIRA_DESCRIPTION_FIELDS_BY_TYPE, ';')) {
+		const [type, ...rest] = entry.split('=');
+		const typeFields = list(rest.join('='), ',');
+		if (type.trim() && typeFields.length > 0) fieldsByType[type.trim().toLowerCase()] = typeFields;
+	}
+	return {
+		fields: fields.length > 0 ? fields : ['description'],
+		fieldsByType,
+		placeholders: list(env.JIRA_DESCRIPTION_PLACEHOLDERS, '|')
+	};
+}
+
+// Templates get re-typed over time ("[]  ..." vs "[] ..."), so lines are
+// compared without regard to spacing and case.
+const normalizeLine = (line: string) => line.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** True when `text` holds nothing beyond the given template lines. */
+export function isPlaceholderOnly(text: string, placeholders: string[]): boolean {
+	const known = new Set(placeholders.map(normalizeLine));
+	return text
+		.split('\n')
+		.map(normalizeLine)
+		.every((line) => !line || known.has(line));
+}
+
+/**
+ * Fetch summary + description of one issue for the room preview. The fields
+ * named for the ticket's issue type are tried first, then the general ones;
+ * the first that holds more than an empty template wins (see
+ * DescriptionConfig). A plain array is the general field list on its own.
  */
 export async function getIssuePreview(
 	cfg: JiraConfig,
 	issueKey: string,
-	descriptionFields: string[] = ['description'],
+	description: string[] | DescriptionConfig = ['description'],
 	fetchFn: typeof fetch = fetch
 ): Promise<IssuePreview> {
-	const fields = ['summary', 'status', ...descriptionFields].join(',');
-	const res = await fetchFn(`${cfg.baseUrl}/rest/api/3/issue/${issueKey}?fields=${fields}`, {
-		headers: headers(cfg)
-	});
+	const source: DescriptionConfig = Array.isArray(description)
+		? { fields: description, fieldsByType: {}, placeholders: [] }
+		: description;
+	const byType = Object.values(source.fieldsByType).flat();
+	const wanted = [...new Set([...source.fields, ...byType])];
+	// The issue type is only needed (and asked for) when it decides the order.
+	const fields = ['summary', 'status', ...(byType.length > 0 ? ['issuetype'] : []), ...wanted];
+	const res = await fetchFn(
+		`${cfg.baseUrl}/rest/api/3/issue/${issueKey}?fields=${fields.join(',')}`,
+		{ headers: headers(cfg) }
+	);
 	if (!res.ok) throw new JiraError(await errorMessage(res), res.status);
 
 	const body: { key?: string; fields?: Record<string, unknown> } = await res.json();
 	const summary = typeof body.fields?.summary === 'string' ? body.fields.summary : '';
 	const statusName = (body.fields?.status as { name?: unknown } | undefined)?.name;
 	const status = typeof statusName === 'string' ? statusName : '';
-	let description = '';
+	const typeName = (body.fields?.issuetype as { name?: unknown } | undefined)?.name;
+	const forType =
+		typeof typeName === 'string' ? (source.fieldsByType[typeName.toLowerCase()] ?? []) : [];
+	let picked = '';
 	let descriptionHtml = '';
-	for (const field of descriptionFields) {
+	for (const field of new Set([...forType, ...source.fields])) {
 		const value = body.fields?.[field];
-		description = (typeof value === 'string' ? value : adfToText(value))
+		const text = (typeof value === 'string' ? value : adfToText(value))
 			.replace(/\n{3,}/g, '\n\n')
 			.trim();
-		if (!description) continue;
+		if (isPlaceholderOnly(text, source.placeholders)) continue;
+		picked = text;
 		// Plain-string fields have no structure beyond their line breaks.
 		descriptionHtml =
 			typeof value === 'string'
-				? `<p>${escapeHtml(description).replace(/\n/g, '<br>')}</p>`
+				? `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`
 				: adfToHtml(value);
 		break;
 	}
-	return { key: body.key ?? issueKey, summary, status, description, descriptionHtml };
+	return { key: body.key ?? issueKey, summary, status, description: picked, descriptionHtml };
 }
 
 export interface BacklogIssue {

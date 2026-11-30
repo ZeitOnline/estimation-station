@@ -32,11 +32,18 @@ spec:
               value: oidc
             - name: ALLOWED_EMAIL_DOMAINS
               value: zeit.de
-            # ENG keeps the ticket text in "Beschreibung ENG-Task" rather than
-            # the system description — without this the preview shows only
-            # the title.
+            # ENG keeps the ticket text in "Beschreibung ENG-Task" (11371) and
+            # "Beschreibung ENG-Story" (11370) rather than the system
+            # description, and Jira pre-fills both with an empty template on
+            # every ticket. So: stories read the story field first, everything
+            # else the task field, and a field holding only template lines
+            # counts as empty (README, "Ticket descriptions").
             - name: JIRA_DESCRIPTION_FIELDS
-              value: customfield_11371,description
+              value: customfield_11371,customfield_11370,description
+            - name: JIRA_DESCRIPTION_FIELDS_BY_TYPE
+              value: Story=customfield_11370
+            - name: JIRA_DESCRIPTION_PLACEHOLDERS
+              value: "Todo|Als Rolle…|Kontext|Erledigt wenn|[] ...|Absprachen mit anderen Teams notwendig?|[] Ja|[] Nein"
             # The tickets a room can pick from (searchable, one checkbox per
             # status). Those in the default statuses are what the moderator
             # steps through with the arrow keys; the first one is shown by

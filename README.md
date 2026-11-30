@@ -67,7 +67,7 @@ Optional and off by default. Set `JIRA_BASE_URL`, `JIRA_EMAIL`,
 `JIRA_API_TOKEN`, and `JIRA_STORY_POINTS_FIELD` (the ticket's per-instance
 Story Points custom field) to turn it on — without all four, the endpoints
 answer `503`. See `frontend/.env.example` for the full list, including the
-optional `JIRA_REFINED_STATUS`, `JIRA_DESCRIPTION_FIELDS`, `JIRA_BACKLOG_JQL` and
+optional `JIRA_REFINED_STATUS`, `JIRA_DESCRIPTION_*`, `JIRA_BACKLOG_JQL` and
 `JIRA_BACKLOG_DEFAULT_STATUSES`.
 
 Once configured:
@@ -87,6 +87,35 @@ Once configured:
 Both endpoints are server-only (the Jira token never reaches the browser) and,
 in `oidc` mode, require the same bearer token the WebSocket enforces — see
 `frontend/src/lib/server/jira/` and `frontend/src/routes/api/jira/`.
+
+#### Ticket descriptions
+
+By default the preview shows Jira's system description. The ENG project does
+not use it: the text lives in two custom fields, one per issue type, and Jira
+pre-fills **both** with an empty template on every ticket.
+
+| Field               | Name                   | Filled in on        |
+| ------------------- | ---------------------- | ------------------- |
+| `customfield_11370` | Beschreibung ENG-Story | stories             |
+| `customfield_11371` | Beschreibung ENG-Task  | tasks               |
+| `description`       | Description            | rarely, older ones  |
+
+Three settings (in `k8s/base/nodejs/deployment.yaml`) tell the preview where to
+look:
+
+- `JIRA_DESCRIPTION_FIELDS` — fields tried in order for any ticket.
+- `JIRA_DESCRIPTION_FIELDS_BY_TYPE` — fields tried first for an issue type,
+  e.g. `Story=customfield_11370`. Several types are separated by `;`.
+- `JIRA_DESCRIPTION_PLACEHOLDERS` — the lines of the empty templates, separated
+  by `|` (`Todo`, `Erledigt wenn`, `[] ...`, …). A field that holds nothing but
+  these lines counts as empty and the next field is tried. Spacing and case
+  are ignored.
+
+So a story shows its story field, everything else its task field; if that one
+was never filled in, the other field and then the system description are
+tried, and a ticket with nothing but templates shows only its title. If the
+templates in Jira change, add the new lines to `JIRA_DESCRIPTION_PLACEHOLDERS`
+— otherwise untouched templates show up as ticket text again.
 
 ---
 

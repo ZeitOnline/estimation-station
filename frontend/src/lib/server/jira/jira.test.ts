@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
 	adfToHtml,
 	adfToText,
+	descriptionConfig,
 	getBacklog,
 	getIssuePreview,
+	isPlaceholderOnly,
 	type JiraConfig,
 	JiraError,
 	jiraConfig,
@@ -497,5 +499,126 @@ describe('getIssuePreview', () => {
 		const err = await getIssuePreview(cfg, 'ENG-999', ['description'], fetchFn).catch((e) => e);
 		expect(err).toBeInstanceOf(JiraError);
 		expect(err.status).toBe(404);
+	});
+});
+
+describe('descriptionConfig', () => {
+	it('falls back to the system description', () => {
+		expect(descriptionConfig({})).toEqual({
+			fields: ['description'],
+			fieldsByType: {},
+			placeholders: []
+		});
+	});
+
+	it('reads the fields, the per-type fields and the template lines', () => {
+		expect(
+			descriptionConfig({
+				JIRA_DESCRIPTION_FIELDS: 'customfield_2, customfield_1,description',
+				JIRA_DESCRIPTION_FIELDS_BY_TYPE:
+					'Story=customfield_1; Bug = description,customfield_2;=x;Epic=',
+				JIRA_DESCRIPTION_PLACEHOLDERS: 'Todo| Erledigt wenn |[] ...'
+			})
+		).toEqual({
+			fields: ['customfield_2', 'customfield_1', 'description'],
+			fieldsByType: { story: ['customfield_1'], bug: ['description', 'customfield_2'] },
+			placeholders: ['Todo', 'Erledigt wenn', '[] ...']
+		});
+	});
+});
+
+describe('isPlaceholderOnly', () => {
+	const placeholders = ['Todo', 'Erledigt wenn', '[] ...'];
+
+	it('is true for empty text and for text made of template lines only', () => {
+		expect(isPlaceholderOnly('', placeholders)).toBe(true);
+		expect(isPlaceholderOnly('Todo\n\nErledigt wenn\n[] ...\n[] ...', placeholders)).toBe(true);
+	});
+
+	it('ignores spacing and case', () => {
+		expect(isPlaceholderOnly('TODO\n []  ... ', placeholders)).toBe(true);
+	});
+
+	it('is false as soon as one line is real text', () => {
+		expect(isPlaceholderOnly('Todo\nWeiterleitung einrichten\nErledigt wenn', placeholders)).toBe(
+			false
+		);
+		expect(isPlaceholderOnly('Todo', [])).toBe(false);
+	});
+});
+
+describe('getIssuePreview with per-type fields', () => {
+	const cfg: JiraConfig = {
+		baseUrl: 'https://diezeit.atlassian.net',
+		email: 'bot@zeit.de',
+		apiToken: 'secret',
+		storyPointsField: 'customfield_10001'
+	};
+	const description = descriptionConfig({
+		JIRA_DESCRIPTION_FIELDS: 'task_field,story_field,description',
+		JIRA_DESCRIPTION_FIELDS_BY_TYPE: 'Story=story_field',
+		JIRA_DESCRIPTION_PLACEHOLDERS: 'Todo|Als Rolle…|Erledigt wenn|[] ...'
+	});
+	const adf = (...lines: string[]) => ({
+		type: 'doc',
+		version: 1,
+		content: lines.map((text) => ({ type: 'paragraph', content: [{ type: 'text', text }] }))
+	});
+	const taskTemplate = adf('Todo', 'Erledigt wenn', '[] ...');
+	const storyTemplate = adf('Als Rolle…', 'Erledigt wenn', '[]  ...');
+
+	const preview = (type: string, fields: Record<string, unknown>, seen?: (url: string) => void) =>
+		getIssuePreview(cfg, 'ENG-1', description, (async (url: string | URL | Request) => {
+			seen?.(String(url));
+			return new Response(
+				JSON.stringify({
+					key: 'ENG-1',
+					fields: { summary: 'S', issuetype: { name: type }, ...fields }
+				}),
+				{ status: 200 }
+			);
+		}) as typeof fetch);
+
+	it('asks for the issue type and every configured field once', async () => {
+		let url = '';
+		await preview('Task', {}, (u) => {
+			url = u;
+		});
+		expect(url).toBe(
+			'https://diezeit.atlassian.net/rest/api/3/issue/ENG-1?fields=summary,status,issuetype,task_field,story_field,description'
+		);
+	});
+
+	it("shows a story's own field although the task field comes first", async () => {
+		const p = await preview('Story', {
+			task_field: adf('Todo', 'Text im falschen Feld'),
+			story_field: adf('Als Rolle…', 'Als Leserin will ich …')
+		});
+		expect(p.description).toBe('Als Rolle…\nAls Leserin will ich …');
+	});
+
+	it('skips a field that holds only its empty template', async () => {
+		const task = await preview('Task', {
+			task_field: adf('Todo', 'Weiterleitung einrichten'),
+			story_field: storyTemplate
+		});
+		expect(task.description).toBe('Todo\nWeiterleitung einrichten');
+
+		const misfiled = await preview('Story', {
+			task_field: adf('Todo', 'Steht im Task-Feld'),
+			story_field: storyTemplate
+		});
+		expect(misfiled.description).toBe('Todo\nSteht im Task-Feld');
+	});
+
+	it('falls back to the system description, then to nothing', async () => {
+		const fields = { task_field: taskTemplate, story_field: storyTemplate };
+		const bug = await preview('Bug', { ...fields, description: adf('Seite lädt nicht.') });
+		expect(bug.description).toBe('Seite lädt nicht.');
+		expect(bug.descriptionHtml).toBe('<p>Seite lädt nicht.</p>');
+
+		const empty = await preview('Bug', fields);
+		expect(empty.description).toBe('');
+		expect(empty.descriptionHtml).toBe('');
 	});
 });
