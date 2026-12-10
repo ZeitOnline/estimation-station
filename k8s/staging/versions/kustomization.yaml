@@ -2,4 +2,4 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
 - name: nodejs
-  newTag: 0.15.0-17-g06c93ec
+  newTag: 0.15.0-19-g4c1bda0
