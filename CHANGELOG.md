@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.1](https://github.com/ZeitOnline/estimation-station/compare/0.15.0...0.15.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deps:** update node:26-slim docker digest to 733cc44 (CVE-2026-143945) ([#139](https://github.com/ZeitOnline/estimation-station/issues/139)) ([c3f1a4b](https://github.com/ZeitOnline/estimation-station/commit/c3f1a4b8bea39df64dcb796a0dc83709704a03ad))
+
 ## [0.15.0](https://github.com/ZeitOnline/estimation-station/compare/0.14.1...0.15.0) (2026-11-30)
 
 
