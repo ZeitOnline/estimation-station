@@ -10,7 +10,7 @@
 #   docker run -p 3000:3000 app/frontend      # → http://localhost:3000/frontend
 # =============================================================================
 
-FROM node:26-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b AS node
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS node
 
 # --- build: install ALL deps and produce build/ (incl. build/server.js) ------
 FROM node AS frontend-builder
